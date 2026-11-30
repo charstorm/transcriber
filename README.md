@@ -26,7 +26,10 @@ The audio pipeline runs entirely in the web frontend:
 4. **Display** — the chat model supplies sentence and paragraph breaks. The
    app adds a space at a chunk boundary when a letter or digit would otherwise
    touch the previous text. The dedicated transcription endpoint starts each
-   chunk on a new line.
+   chunk on a new line. On that route the app sends the optional `language`
+   from config.yaml and the words of the configured voice commands as
+   `keyterms` (single words only; the API rejects phrases). If a model rejects
+   keyterms, the request is retried without them.
 
 Rust (Tauri) provides the native window, the clipboard (auto-copy on close),
 and — on Linux — auto-grants the WebKitGTK microphone permission.

@@ -97,6 +97,10 @@ const DEFAULTS = {
     { action: "paste_enter_clear", say: "strike and reload", pasteKey: "ctrl+shift+v" },
     { action: "paste_enter_clear", say: "cobra strike", pasteKey: "ctrl+v" },
   ],
+  // ISO-639-1 language hint for dedicated transcription models (config.yaml
+  // `language`). Empty = let the model auto-detect, which can pick the wrong
+  // script on very short clips (e.g. "cobra strike" returned in Cyrillic).
+  language: "",
   // retries on a failed transcription request (total attempts = maxRetries + 1),
   // with exponential backoff (1s, 2s, 4s, 8s …) between them. Matched to reshka,
   // which makes 2 attempts total (reshka_tui.py:256), i.e. 1 retry.
@@ -336,6 +340,11 @@ async function loadFileConfig() {
   const bool = (x) => (typeof x === "boolean" ? x : undefined);
   if (str(file.model)) config.model = str(file.model);
   if (str(file.endpoint)) config.endpoint = str(file.endpoint);
+  if (str(file.language)) {
+    const lang = str(file.language).toLowerCase();
+    if (/^[a-z]{2}$/.test(lang)) config.language = lang;
+    else log(`config.yaml: language "${file.language}" must be a two-letter ISO-639-1 code, ignoring`);
+  }
   if (str(file.api_key)) config.apiKey = str(file.api_key);
   config.openRouterProviderAllowlist = file.openrouter_provider_allowlist;
   if (num(file.max_retries) !== undefined) config.maxRetries = Math.max(0, Math.round(num(file.max_retries)));
@@ -406,7 +415,7 @@ async function loadFileConfig() {
     }
   }
   log("config.yaml applied:", JSON.stringify({
-    model: config.model, maxRetries: config.maxRetries,
+    model: config.model, language: config.language || "auto", maxRetries: config.maxRetries,
     autoPaste: config.autoPaste, pasteKey: config.pasteKey, pasteDelayMs: config.pasteDelayMs,
     enterKey: config.enterKey, commands: config.commands.map((c) => c.emit || c.say),
     dumpAudioFormat: config.dumpAudioFormat, transcriptMarker: config.transcriptMarker,
@@ -885,21 +894,46 @@ async function postChat(base64, context, { model, endpoint, apiKey, signal, prov
   return parseTranscription(raw);
 }
 
+// Single words from the configured voice-command phrases, sent as keyterms so
+// the speech model leans toward them. The API rejects terms containing
+// whitespace, so phrases are split into words; short filler words ("and") are
+// skipped because biasing toward them only adds noise.
+function commandKeyterms() {
+  const words = new Set();
+  for (const cmd of config.commands || []) {
+    for (const w of normalizePhrase(cmd.emit || cmd.say).split(" ")) {
+      if (w.length >= 4) words.add(w);
+    }
+  }
+  return [...words];
+}
+
 // Transcription route (/audio/transcriptions): plain-text {text} response, no
 // system prompt, no JSON envelope. config_instructions are inactive here by design.
 async function postTranscribe(base64, { model, endpoint, apiKey, signal }) {
-  const resp = await fetch(`${apiBase(endpoint)}/audio/transcriptions`, {
-    method: "POST",
-    signal,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      input_audio: { data: base64, format: "wav" },
-    }),
-  });
+  const send = (keyterms) =>
+    fetch(`${apiBase(endpoint)}/audio/transcriptions`, {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        input_audio: { data: base64, format: "wav" },
+        ...(config.language ? { language: config.language } : {}),
+        ...(keyterms.length ? { keyterms } : {}),
+      }),
+    });
+  const keyterms = commandKeyterms();
+  let resp = await send(keyterms);
+  // Models that can't bias toward keyterms reject the request with a 400. Retry
+  // once without them so such a model still transcribes.
+  if (resp.status === 400 && keyterms.length) {
+    log(`keyterms rejected by ${model} (400) — retrying without them`);
+    resp = await send([]);
+  }
   if (!resp.ok) throw new Error(`API ${resp.status} ${resp.statusText}`);
   const data = await resp.json();
   return { text: String(data.text ?? "").trim(), startOnNewLine: true };

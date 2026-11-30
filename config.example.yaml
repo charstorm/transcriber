@@ -4,6 +4,13 @@
 # Transcription model (OpenAI-compatible chat/completions).
 model: mistralai/voxtral-small-24b-2507
 
+# Optional: two-letter language code (ISO-639-1) sent to dedicated transcription
+# models such as mistralai/voxtral-mini-transcribe-3-0. Without it the model
+# guesses the language, and very short clips (e.g. "cobra strike") can come
+# back in the wrong script. Leave unset to auto-detect (needed if you dictate
+# in more than one language). Ignored by chat models.
+# language: en
+
 # Optional: override endpoint / API key (otherwise taken from the in-app Config).
 # endpoint: https://openrouter.ai/api/v1/chat/completions
 # api_key: sk-...
