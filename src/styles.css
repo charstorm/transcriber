@@ -341,8 +341,8 @@ body {
   background: var(--accent-soft);
 }
 .tag-switch button.on {
-  background: color-mix(in srgb, var(--accent) 80%, #fff);
-  color: #06121a;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--header);
   font-weight: 700;
 }
 .spacer {
