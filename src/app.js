@@ -70,6 +70,10 @@ const DEFAULTS = {
   model: "mistralai/voxtral-small-24b-2507",
   autoRecord: true,
   autoCopy: true,
+  // How outgoing text (paste, both voice commands, copy) is wrapped: "direct"
+  // (plain), "voice" or "comments". Chosen in the main window and remembered
+  // between runs; deliberately not read from config.yaml.
+  tagMode: "voice",
   // paste the transcript into the previously-focused app on close (Linux/Wayland
   // only; requires wl-copy + ydotool + ydotoold — see paste_diagnostics).
   autoPaste: true,
@@ -293,7 +297,8 @@ function renderPipeline() {
 // old saveConfig() snapshot (taken before a code/config.yaml change to one of
 // those fields) permanently masks the new value, since it's blindly spread
 // back over the defaults on every load.
-const UI_CONFIG_FIELDS = ["endpoint", "apiKey", "model", "autoRecord", "autoCopy", "autoPaste", "pasteKey"];
+const UI_CONFIG_FIELDS = ["endpoint", "apiKey", "model", "autoRecord", "autoCopy", "autoPaste", "pasteKey", "tagMode"];
+const TAG_MODES = ["direct", "voice", "comments"];
 
 function loadConfig() {
   try {
@@ -301,6 +306,7 @@ function loadConfig() {
     const picked = {};
     for (const k of UI_CONFIG_FIELDS) if (k in saved) picked[k] = saved[k];
     config = { ...DEFAULTS, ...picked };
+    if (!TAG_MODES.includes(config.tagMode)) config.tagMode = DEFAULTS.tagMode;
   } catch {
     config = { ...DEFAULTS };
   }
@@ -436,9 +442,13 @@ function saveConfig() {
     autoPaste: $("cfgAutoPaste").checked,
     pasteKey: $("cfgPasteKeyShift").checked ? "ctrl+shift+v" : "ctrl+v",
   };
-  // Persist only the UI-managed fields (see loadConfig) — never the full
-  // config object, so a snapshot taken today can't mask a future code/
-  // config.yaml change to commands, transcriptMarker, VAD tuning, etc.
+  persistUiConfig();
+}
+
+// Persist only the UI-managed fields (see loadConfig) — never the full config
+// object, so a snapshot taken today can't mask a future code/config.yaml change
+// to commands, transcriptMarker, VAD tuning, etc.
+function persistUiConfig() {
   const toSave = {};
   for (const k of UI_CONFIG_FIELDS) toSave[k] = config[k];
   localStorage.setItem(CONFIG_KEY, JSON.stringify(toSave));
@@ -499,8 +509,37 @@ function getOutgoingText() {
   return text.trim() ? text : "";
 }
 
+// Wrap text in the chosen tag, each tag on its own line: "<voice>\n…\n</voice>".
+// Empty text stays empty so an empty canvas never sends a bare pair of tags.
+// "direct" sends the text untouched. Applied only where text leaves the app —
+// never to the model's context (see getOutgoingText).
+function wrapWithTag(text, mode) {
+  if (!text || !["voice", "comments"].includes(mode)) return text;
+  return `<${mode}>\n${text.replace(/\n+$/, "")}\n</${mode}>`;
+}
+
+function getOutgoingPayload() {
+  return wrapWithTag(getOutgoingText(), config.tagMode);
+}
+
+function renderTagSwitch() {
+  for (const btn of document.querySelectorAll("#tagSwitch [data-tag]")) {
+    const on = btn.dataset.tag === config.tagMode;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-checked", String(on));
+  }
+}
+
+function setTagMode(mode) {
+  if (!TAG_MODES.includes(mode) || mode === config.tagMode) return;
+  config.tagMode = mode;
+  persistUiConfig();
+  renderTagSwitch();
+  log(`output tag: ${mode}`);
+}
+
 async function copyTranscript() {
-  const text = getOutgoingText();
+  const text = getOutgoingPayload();
   if (!text) return false;
   await writeText(text);
   return true;
@@ -650,7 +689,7 @@ async function runCommand(cmd) {
 // keeps recording. (Whether the paste lands in another app depends on which
 // window has focus; managing that is the deferred foreground/background work.)
 async function pasteEnterClear(pasteKey) {
-  const text = getOutgoingText();
+  const text = getOutgoingPayload();
   if (!text) {
     log("paste_enter_clear: canvas empty, nothing to send");
     return;
@@ -1218,7 +1257,7 @@ function toggleRecording() {
 // Hiding the window here is also what yields focus back so the keystroke lands in
 // the right app — for Esc that hide is the end state; for X we close after.
 async function pasteTranscript() {
-  const text = getOutgoingText();
+  const text = getOutgoingPayload();
   log(`done: ${text.length} chars, autoPaste=${config.autoPaste}, pasteAvailable=${pasteAvailable}, autoCopy=${config.autoCopy}`);
   if (text && config.autoPaste && pasteAvailable) {
     try {
@@ -1385,6 +1424,10 @@ function wire() {
     }
   });
   $("btnToggleRec").addEventListener("click", toggleRecording);
+  for (const btn of document.querySelectorAll("#tagSwitch [data-tag]")) {
+    btn.addEventListener("click", () => setTagMode(btn.dataset.tag));
+  }
+  renderTagSwitch();
   $("btnCopy").addEventListener("click", copyTranscript);
   $("btnClear").addEventListener("click", clearTranscript);
   transcriptEl.addEventListener("input", () =>

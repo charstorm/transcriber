@@ -48,6 +48,11 @@
         <span class="dur-bar" id="durBar" title="Recording duration (caps at 2:00)"><i id="durBarFill"></i></span>
         <span class="status-text" id="statusText"></span>
         <div class="spacer"></div>
+        <div class="tag-switch" id="tagSwitch" role="radiogroup" aria-label="Wrap output in tags" title="Tags added around the text when it is pasted or copied">
+          <button type="button" role="radio" data-tag="direct">Direct</button>
+          <button type="button" role="radio" data-tag="voice">&lt;voice&gt;</button>
+          <button type="button" role="radio" data-tag="comments">&lt;comments&gt;</button>
+        </div>
         <span class="pipeline" id="pipeline" title="Recent transcription jobs: orange=recording, green=transcribing, grey=done, red=error"></span>
       </div>
     </section>

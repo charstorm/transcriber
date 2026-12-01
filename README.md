@@ -47,6 +47,10 @@ Open the ⚙ button in the titlebar. Settings persist in `localStorage`:
 - **Endpoint URL** — any OpenAI-compatible `chat/completions` URL.
 - **API Key** — sent as `Authorization: Bearer …`.
 - **Model** — e.g. `google/gemini-2.5-flash`.
+- **Output tags** (main window, remembered between runs) — wrap everything the
+  app sends out (close paste, both voice commands, copy) as `<voice>` or
+  `<comments>`, each tag on its own line, or send it plain with Direct. The
+  default is `<voice>`.
 - **Auto-record on launch** — start listening as soon as the app opens.
 - **Auto-copy on close** — copy the transcript to the clipboard when closing.
 

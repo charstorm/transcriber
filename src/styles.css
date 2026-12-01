@@ -311,8 +311,39 @@ body {
 .transcript-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
+}
+
+/* output-tag selector: Direct / <voice> / <comments> */
+.tag-switch {
+  display: inline-flex;
+  border: 1px solid var(--accent-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.tag-switch button {
+  padding: 5px 10px;
+  border: 0;
+  border-right: 1px solid var(--accent-line);
+  background: transparent;
+  color: var(--text);
+  font-family: "Exo", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tag-switch button:last-child {
+  border-right: 0;
+}
+.tag-switch button:hover {
+  background: var(--accent-soft);
+}
+.tag-switch button.on {
+  background: color-mix(in srgb, var(--accent) 80%, #fff);
+  color: #06121a;
+  font-weight: 700;
 }
 .spacer {
   flex: 1;
