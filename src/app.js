@@ -756,14 +756,30 @@ function float32ToWavBase64(float32, sampleRate = 16000) {
 // ── sequential transcription ─────────────────────────────────────────────────
 let transcriptionQueue = Promise.resolve();
 
+// Dock-icon badge: how many chunks still need text (queued + the one in flight).
+// Lets you see the remaining work with the window minimized. Failed chunks leave
+// the count as soon as they fail, since no text is coming for them. A count of 0
+// clears the badge. Needs the desktop entry named after the app (transcriber.desktop).
+let lastBadge = null;
+function updateBadge() {
+  const n = pendingChunks > 0 ? pendingChunks : undefined;
+  if (n === lastBadge) return;
+  lastBadge = n;
+  getCurrentWindow()
+    .setBadgeCount(n)
+    .catch((e) => log("badge update failed:", String(e)));
+}
+
 function enqueueTranscription(audio, seq) {
   pendingChunks++;
+  updateBadge();
   refreshStatus();
   transcriptionQueue = transcriptionQueue
     .then(() => transcribeAudio(audio, seq))
     .catch((err) => reportTranscriptionFailure(seq, err))
     .finally(() => {
       pendingChunks--;
+      updateBadge();
       if (statusDot.title !== "error") refreshStatus();
     });
 }
