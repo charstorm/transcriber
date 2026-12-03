@@ -1,4 +1,5 @@
-const MARGIN_SAMPLES = 4000; // 250 ms at 16 kHz
+const HEAD_SAMPLES = 4000; // 250 ms at 16 kHz
+const TAIL_SAMPLES = 5600; // 350 ms at 16 kHz
 const BATCH_SAMPLES = 2048; // four Silero v5 frames
 
 function join(frames, length = frames.reduce((sum, frame) => sum + frame.length, 0)) {
@@ -43,7 +44,7 @@ export class LocalNemotron {
   frame(frame, speech) {
     this.recent.push(frame);
     // Keep enough history for the head and the frame that triggers SpeechStart.
-    const maxFrames = Math.ceil(MARGIN_SAMPLES / frame.length) + 1;
+    const maxFrames = Math.ceil(HEAD_SAMPLES / frame.length) + 1;
     if (this.recent.length > maxFrames) this.recent.shift();
     if (!this.turn) return;
     this.turn.pending.push(frame);
@@ -57,7 +58,7 @@ export class LocalNemotron {
   start() {
     const buffered = join(this.recent);
     const frameSize = this.recent.at(-1)?.length ?? 0;
-    const headAndFrame = new Float32Array(MARGIN_SAMPLES + frameSize);
+    const headAndFrame = new Float32Array(HEAD_SAMPLES + frameSize);
     const available = buffered.subarray(-headAndFrame.length);
     headAndFrame.set(available, headAndFrame.length - available.length);
     this.turn = { confirmed: [headAndFrame], pending: [], error: null };
@@ -76,9 +77,9 @@ export class LocalNemotron {
     const turn = this.turn;
     this.turn = null;
     if (!turn) return Promise.reject(new Error("Local Nemotron missed the speech start"));
-    // Retain only the first 250 ms of trailing audio. Interior pauses have
+    // Retain only the first 350 ms of trailing audio. Interior pauses have
     // already been included each time speech resumed.
-    const audio = join([...turn.confirmed, join(turn.pending, MARGIN_SAMPLES)]);
+    const audio = join([...turn.confirmed, join(turn.pending, TAIL_SAMPLES)]);
     return this.request("finish", audio, turn);
   }
 

@@ -153,12 +153,6 @@ body {
   margin: 0;
 }
 
-.local-mode:has(input:checked) {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--header);
-}
-
 @media (max-width: 410px) {
   .brand-name { display: none; }
 }
