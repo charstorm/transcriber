@@ -37,9 +37,10 @@ and — on Linux — auto-grants the WebKitGTK microphone permission.
 ### Local Nemotron
 
 Check **Local** in the title bar to transcribe on this computer without an API
-key. Nemotron decodes during speech and finalizes after at least
-one second of VAD silence, keeping 250 ms of audio before speech and 350 ms
-after speech.
+key. Nemotron uses modified beam search and biases recognition toward the
+configured voice command phrases. It keeps up to 500 ms of microphone audio
+before detected speech and passes the full trailing audio captured during the
+VAD's wait of at least one second.
 The checkbox persists across launches. Uncheck it to use the configured remote
 model.
 

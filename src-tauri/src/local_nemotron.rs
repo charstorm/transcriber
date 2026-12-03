@@ -25,6 +25,7 @@ pub async fn local_nemotron(
     app: tauri::AppHandle,
     action: String,
     wav: Option<String>,
+    phrases: Option<Vec<String>>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let backend = app.state::<LocalNemotron>();
@@ -34,7 +35,10 @@ pub async fn local_nemotron(
             .map_err(|_| "Nemotron backend is unavailable")?;
         if recognizer.is_none() {
             match action.as_str() {
-                "warmup" | "start" => *recognizer = Some(Nemotron::load(&model_dir(&app)?)?),
+                "warmup" | "start" => {
+                    let cache_dir = app.path().app_cache_dir().map_err(|err| err.to_string())?;
+                    *recognizer = Some(Nemotron::load(&model_dir(&app)?, &cache_dir)?);
+                }
                 "cancel" => return Ok(String::new()),
                 _ => return Err("Nemotron backend is unavailable".into()),
             }
@@ -42,7 +46,11 @@ pub async fn local_nemotron(
         let result = recognizer
             .as_mut()
             .ok_or("Nemotron backend is unavailable")?
-            .request(&action, wav.as_deref());
+            .request(
+                &action,
+                wav.as_deref(),
+                phrases.as_deref().unwrap_or_default(),
+            );
         if result.is_err() {
             *recognizer = None;
         }

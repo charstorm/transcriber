@@ -1,5 +1,4 @@
-const HEAD_SAMPLES = 4000; // 250 ms at 16 kHz
-const TAIL_SAMPLES = 5600; // 350 ms at 16 kHz
+const HEAD_SAMPLES = 8000; // 500 ms at 16 kHz
 const BATCH_SAMPLES = 2048; // four Silero v5 frames
 
 function join(frames, length = frames.reduce((sum, frame) => sum + frame.length, 0)) {
@@ -23,12 +22,12 @@ export class LocalNemotron {
     this.turn = null;
   }
 
-  request(action, audio, turn) {
+  request(action, audio, turn, phrases) {
     const task = this.queue.then(async () => {
       if (turn?.error) throw turn.error;
       try {
         return await this.invoke("local_nemotron", {
-          action, wav: audio?.length ? this.encode(audio) : null,
+          action, wav: audio?.length ? this.encode(audio) : null, phrases,
         });
       } catch (error) {
         if (turn) turn.error = error instanceof Error ? error : new Error(String(error));
@@ -55,14 +54,14 @@ export class LocalNemotron {
     }
   }
 
-  start() {
+  start(phrases) {
     const buffered = join(this.recent);
     const frameSize = this.recent.at(-1)?.length ?? 0;
     const headAndFrame = new Float32Array(HEAD_SAMPLES + frameSize);
     const available = buffered.subarray(-headAndFrame.length);
     headAndFrame.set(available, headAndFrame.length - available.length);
     this.turn = { confirmed: [headAndFrame], pending: [], error: null };
-    this.request("start", null, this.turn);
+    this.request("start", null, this.turn, phrases);
     this.flush();
   }
 
@@ -77,9 +76,8 @@ export class LocalNemotron {
     const turn = this.turn;
     this.turn = null;
     if (!turn) return Promise.reject(new Error("Local Nemotron missed the speech start"));
-    // Retain only the first 350 ms of trailing audio. Interior pauses have
-    // already been included each time speech resumed.
-    const audio = join([...turn.confirmed, join(turn.pending, TAIL_SAMPLES)]);
+    // Pass all the audio collected while the VAD was waiting to end the turn.
+    const audio = join([...turn.confirmed, ...turn.pending]);
     return this.request("finish", audio, turn);
   }
 

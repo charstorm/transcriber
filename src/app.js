@@ -1111,7 +1111,10 @@ async function openMic() {
       onSpeechStart: () => {
         if (!isRecording || finishing) return;
         localToggle.disabled = true;
-        if (config.localNemotron) localNemotron.start();
+        if (config.localNemotron) {
+          const phrases = config.commands.map((cmd) => cmd.emit || cmd.say);
+          localNemotron.start(phrases);
+        }
         log("speech start");
         setStatus("speaking");
         startDurBar();
