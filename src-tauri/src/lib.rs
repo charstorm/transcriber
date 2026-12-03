@@ -1,4 +1,5 @@
 mod local_nemotron;
+mod nemotron;
 
 // Write an utterance to ~/.cache/transcriber/audio_dumps/ for audio-quality
 // inspection and debugging.

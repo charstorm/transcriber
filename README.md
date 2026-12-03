@@ -43,9 +43,13 @@ after speech.
 The checkbox persists across launches. Uncheck it to use the configured remote
 model.
 
-The app uses the Nemotron model and Python environment already set up in the
-sibling `localasr` project. For a different checkout location, set
-`TRANSCRIBER_LOCALASR_DIR` to that project's absolute path before launching.
+Local recognition runs in Rust with Sherpa-ONNX. On Linux, put the 160 ms INT8
+model files in `${XDG_DATA_HOME:-~/.local/share}/com.medrenova.transcriber/models/`, inside
+a folder named `sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25`.
+You can also set `TRANSCRIBER_NEMOTRON_MODEL_DIR` to the absolute directory
+containing `tokens.txt` and the encoder, decoder, and joiner ONNX files.
+Existing setups can still set `TRANSCRIBER_LOCALASR_DIR` to use the model under
+that project's `models/` directory.
 
 ### VAD/onnx assets are vendored, not CDN
 
