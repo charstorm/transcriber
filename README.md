@@ -34,6 +34,18 @@ The audio pipeline runs entirely in the web frontend:
 Rust (Tauri) provides the native window, the clipboard (auto-copy on close),
 and — on Linux — auto-grants the WebKitGTK microphone permission.
 
+### Local Nemotron
+
+Check **Local** in the title bar to transcribe on this computer without an API
+key. Nemotron decodes during speech and finalizes after at least
+one second of VAD silence, keeping 250 ms of audio before and after speech.
+The checkbox persists across launches. Uncheck it to use the configured remote
+model.
+
+The app uses the Nemotron model and Python environment already set up in the
+sibling `localasr` project. For a different checkout location, set
+`TRANSCRIBER_LOCALASR_DIR` to that project's absolute path before launching.
+
 ### VAD/onnx assets are vendored, not CDN
 
 `scripts/copy-vad-assets.mjs` copies the VAD worklet, Silero model, and the

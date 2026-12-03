@@ -2,6 +2,7 @@ import { MicVAD } from "@ricky0123/vad-web";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
+import { LocalNemotron } from "./local-nemotron.js";
 
 // ── audio dump ───────────────────────────────────────────────────────────────
 // DUMP_AUDIO writes every utterance to ~/.cache/transcriber/audio_dumps/ for
@@ -69,6 +70,7 @@ const DEFAULTS = {
   // alternatives.
   model: "mistralai/voxtral-small-24b-2507",
   autoRecord: true,
+  localNemotron: false,
   autoCopy: true,
   // How outgoing text (paste, both voice commands, copy) is wrapped: "direct"
   // (plain), "voice" or "comments". Chosen in the main window and remembered
@@ -169,11 +171,6 @@ function buildSystemPrompt() {
 // Silero VAD tuning. v5 frame = 512 samples @16kHz ≈ 32ms.
 const FRAME_MS = 32;
 
-// Max number of pipeline dots shown (see "pipeline dots" section below). Once
-// there are more jobs than this, the oldest falls off the right end. A single
-// top-level constant so changing it is a one-line edit.
-const PIPELINE_SIZE = 10;
-
 // Defaults are expressed in milliseconds (converted to frame counts when the
 // VAD is created) and are overridable via ~/.config/transcriber/config.yaml.
 // Matched to reshka's hardcoded VAD constants (reshka_tui.py:122-125) so the two
@@ -206,7 +203,9 @@ function buildVadConfig() {
   return {
     positiveSpeechThreshold: vadParams.positiveSpeechThreshold,
     negativeSpeechThreshold: vadParams.negativeSpeechThreshold,
-    redemptionFrames: frames(vadParams.silenceMs),
+    redemptionFrames: config.localNemotron
+      ? Math.ceil(Math.max(1000, vadParams.silenceMs) / FRAME_MS)
+      : frames(vadParams.silenceMs),
     minSpeechFrames: frames(vadParams.minSpeechMs),
     preSpeechPadFrames: frames(vadParams.preSpeechPadMs),
   };
@@ -231,9 +230,10 @@ const statusText = $("statusText");
 const transcriptEl = $("transcript");
 const recLabel = $("recLabel");
 const btnToggleRec = $("btnToggleRec");
+const localToggle = $("localNemotron");
+const localNemotron = new LocalNemotron(invoke, float32ToWavBase64);
 
 const durBarFill = $("durBarFill");
-const pipelineEl = $("pipeline");
 
 // human-readable label shown next to the visualizer per pipeline state
 const STATUS_LABELS = {
@@ -273,23 +273,6 @@ function stopDurBar() {
   if (durBarFill) durBarFill.style.width = "0%";
 }
 
-// ── pipeline dots ─────────────────────────────────────────────────────────────
-// One dot per recent transcription job, newest on the LEFT (index 0), oldest
-// falling off the right past PIPELINE_SIZE entries. States: recording (being
-// captured) -> pending (queued or awaiting/retrying the API) ->
-// done (API call resolved) or error (all retries failed).
-let pipeline = []; // [{ seq, state }]
-
-function renderPipeline() {
-  if (!pipelineEl) return;
-  pipelineEl.innerHTML = "";
-  for (const job of pipeline) {
-    const dot = document.createElement("span");
-    dot.className = "pdot " + job.state;
-    pipelineEl.appendChild(dot);
-  }
-}
-
 // ── config persistence ──────────────────────────────────────────────────────
 // Only the fields the Config-view form actually manages are honored from a
 // saved localStorage snapshot — everything else (commands, transcriptMarker,
@@ -297,7 +280,7 @@ function renderPipeline() {
 // old saveConfig() snapshot (taken before a code/config.yaml change to one of
 // those fields) permanently masks the new value, since it's blindly spread
 // back over the defaults on every load.
-const UI_CONFIG_FIELDS = ["endpoint", "apiKey", "model", "autoRecord", "autoCopy", "autoPaste", "pasteKey", "tagMode"];
+const UI_CONFIG_FIELDS = ["endpoint", "apiKey", "model", "autoRecord", "autoCopy", "autoPaste", "pasteKey", "tagMode", "localNemotron"];
 const TAG_MODES = ["direct", "voice", "comments"];
 
 function loadConfig() {
@@ -770,13 +753,19 @@ function updateBadge() {
     .catch((e) => log("badge update failed:", String(e)));
 }
 
-function enqueueTranscription(audio, seq) {
+function enqueueTranscription(audio, seq, localResult) {
+  // Local finalization starts immediately. Transcript and voice actions still
+  // apply in capture order, even when the previous job is waiting on the cloud.
+  localResult?.catch(() => {});
   pendingChunks++;
   updateBadge();
   refreshStatus();
   transcriptionQueue = transcriptionQueue
-    .then(() => transcribeAudio(audio, seq))
-    .catch((err) => reportTranscriptionFailure(seq, err))
+    .then(() => transcribeAudio(audio, seq, localResult))
+    .catch((err) => {
+      if (localResult && config.localNemotron) showLocalWarning(err);
+      reportTranscriptionFailure(seq, err);
+    })
     .finally(() => {
       pendingChunks--;
       updateBadge();
@@ -1013,11 +1002,6 @@ function parseTranscription(raw) {
 function reportTranscriptionFailure(seq, err) {
   console.error("transcription error:", err);
   log(`transcription FAILED [#${seq}]: ${String(err)}`);
-  const job = pipeline.find((j) => j.seq === seq);
-  if (job) {
-    job.state = "error";
-    renderPipeline();
-  }
   setStatus("error");
   setTimeout(() => {
     if (statusDot.title === "error") refreshStatus();
@@ -1025,15 +1009,15 @@ function reportTranscriptionFailure(seq, err) {
 }
 
 // ── transcription request with retries ───────────────────────────────────────
-async function transcribeAudio(float32, seq) {
-  if (!config.apiKey) {
+async function transcribeAudio(float32, seq, localResult) {
+  if (!localResult && !hasApiKey()) {
     showView("Config");
     throw new Error("API key missing");
   }
   const base64 = float32ToWavBase64(float32, 16000);
 
-  // Dump the utterance for audio-quality inspection. We always send WAV to the
-  // API; the dump is written in config.dumpAudioFormat (wav is free, anything
+  // Dump the VAD utterance for audio-quality inspection. The dump is
+  // written in config.dumpAudioFormat (wav is free, anything
   // else is transcoded by ffmpeg in Rust). If ffmpeg is missing for a non-wav
   // format the dump is skipped and Rust returns a clear error. Filenames use a
   // UTC timestamp (ms precision) so they sort chronologically and survive
@@ -1049,20 +1033,26 @@ async function transcribeAudio(float32, seq) {
   }
 
   refreshStatus();
-  log(`sending ${Math.round(base64.length / 1024)}KB (b64) to ${config.model} [#${seq}]`);
-
-  const maxRetries = config.maxRetries;
   let result;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      result = await postTranscription(base64, getTranscriptContext());
-      break;
-    } catch (err) {
-      log(`transcription ERROR [#${seq}] attempt ${attempt + 1}/${maxRetries + 1}: ${String(err)}`);
-      if (attempt === maxRetries) throw err;
-      const backoff = 1000 * 2 ** attempt;
-      log(`retrying [#${seq}] in ${backoff}ms`);
-      await sleep(backoff);
+  if (localResult) {
+    log(`finalizing Local: Nemotron [#${seq}]`);
+    result = { text: await localResult, startOnNewLine: true };
+    if (config.localNemotron) showLocalWarning();
+  } else {
+    log(`sending ${Math.round(base64.length / 1024)}KB (b64) to ${config.model} [#${seq}]`);
+
+    const maxRetries = config.maxRetries;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        result = await postTranscription(base64, getTranscriptContext());
+        break;
+      } catch (err) {
+        log(`transcription ERROR [#${seq}] attempt ${attempt + 1}/${maxRetries + 1}: ${String(err)}`);
+        if (attempt === maxRetries) throw err;
+        const backoff = 1000 * 2 ** attempt;
+        log(`retrying [#${seq}] in ${backoff}ms`);
+        await sleep(backoff);
+      }
     }
   }
 
@@ -1072,11 +1062,6 @@ async function transcribeAudio(float32, seq) {
     await applyTranscription(text, startOnNewLine);
   } else {
     log(`response EMPTY [#${seq}] — model returned no text`);
-  }
-  const job = pipeline.find((j) => j.seq === seq);
-  if (job) {
-    job.state = "done";
-    renderPipeline();
   }
 }
 
@@ -1118,13 +1103,17 @@ async function openMic() {
       baseAssetPath: "/vad/",
       onnxWASMBasePath: "/vad/",
       model: "v5",
+      onFrameProcessed: (probabilities, frame) => {
+        if (isRecording && !finishing && config.localNemotron) {
+          localNemotron.frame(frame, probabilities.isSpeech >= vadParams.positiveSpeechThreshold);
+        }
+      },
       onSpeechStart: () => {
         if (!isRecording || finishing) return;
+        localToggle.disabled = true;
+        if (config.localNemotron) localNemotron.start();
         log("speech start");
         setStatus("speaking");
-        pipeline.unshift({ seq: null, state: "recording" });
-        pipeline.length = Math.min(pipeline.length, PIPELINE_SIZE);
-        renderPipeline();
         startDurBar();
       },
       onSpeechEnd: (audio) => {
@@ -1133,19 +1122,15 @@ async function openMic() {
         const seq = capturedTotal;
         capturedTotal++;
         log(`speech end — ${ms}ms (${audio.length} samples @16kHz), captured #${capturedTotal}`);
-        if (pipeline[0] && pipeline[0].state === "recording") {
-          pipeline[0].seq = seq;
-          pipeline[0].state = "pending";
-        }
-        renderPipeline();
         stopDurBar();
-        enqueueTranscription(audio, seq);
+        localToggle.disabled = false;
+        enqueueTranscription(audio, seq, config.localNemotron ? localNemotron.finish() : null);
       },
       onVADMisfire: () => {
         if (!isRecording || finishing) return;
+        localToggle.disabled = false;
+        localNemotron.cancel();
         log("VAD misfire (too short)");
-        if (pipeline[0] && pipeline[0].state === "recording") pipeline.shift();
-        renderPipeline();
         stopDurBar();
         refreshStatus();
       },
@@ -1172,6 +1157,8 @@ async function openMic() {
 // flushed), detaching + stopping the tracks, then suspending the context to park
 // the audio thread.
 function releaseMic() {
+  localNemotron.cancel();
+  localToggle.disabled = false;
   if (!vadInstance) return;
   try { vadInstance.pause(); } catch (err) { log("releaseMic pause failed:", String(err)); }
   try { vadInstance.sourceNode.disconnect(); } catch (err) { log("releaseMic disconnect failed:", String(err)); }
@@ -1233,6 +1220,10 @@ function onDeviceChange() {
 // ── recording control ────────────────────────────────────────────────────────
 async function startRecording() {
   if (isRecording || finishing || micAcquisition) return;
+  if (!canTranscribe()) {
+    showView("Config");
+    return;
+  }
   try {
     await acquireMic();
     if (finishing) return;
@@ -1255,10 +1246,6 @@ function stopRecording() {
   btnToggleRec.classList.remove("active");
   log("recording stopped");
   stopDurBar();
-  if (pipeline[0]?.state === "recording") {
-    pipeline.shift();
-    renderPipeline();
-  }
   refreshStatus();
 }
 
@@ -1334,8 +1321,6 @@ async function finishDictation({ quit = false } = {}) {
       await getCurrentWindow().close();
     } else {
       capturedTotal = 0;
-      pipeline = [];
-      renderPipeline();
       await getCurrentWindow().hide();
       log("hidden (resident)");
     }
@@ -1354,7 +1339,7 @@ async function onWake() {
   // delivery, so keep it rather than destroy it.
   if (transcriptEl.value.trim())
     log(`wake: ${transcriptEl.value.length} undelivered chars retained on canvas`);
-  if (!hasApiKey()) {
+  if (!canTranscribe()) {
     showView("Config");
     return;
   }
@@ -1373,16 +1358,32 @@ function hasApiKey() {
   return !!(config.apiKey && config.apiKey.trim());
 }
 
-// Show/hide the "API key not set" banner depending on whether a key is present.
-// Without a key the app can't transcribe, so this is a hard requirement.
+function canTranscribe() {
+  return config.localNemotron || hasApiKey();
+}
+
+function showLocalWarning(error) {
+  const el = $("localWarn");
+  el.textContent = error ? `⚠ Local Nemotron: ${String(error)}` : "";
+  el.classList.toggle("hidden", !error);
+}
+
+function warmLocalNemotron() {
+  localNemotron.warmup().catch((err) => {
+    if (config.localNemotron) showLocalWarning(err);
+    log("local Nemotron setup failed:", String(err));
+  });
+}
+
+// A key is required only for cloud transcription.
 function updateApiWarning() {
   const el = $("apiWarn");
   if (!el) return;
-  if (hasApiKey()) {
+  if (canTranscribe()) {
     el.classList.add("hidden");
   } else {
     el.textContent =
-      "⚠ API key not set — open Configuration (gear icon) and add your key. The app can't transcribe until then.";
+      "⚠ Enable Local in the title bar or add an API key in Configuration.";
     el.classList.remove("hidden");
   }
 }
@@ -1426,7 +1427,7 @@ function wire() {
     fillConfigForm();
     updateApiWarning();
     const s = $("cfgStatus");
-    if (hasApiKey()) {
+    if (canTranscribe()) {
       // saved & usable — close the config view automatically and (re)start
       // recording if it isn't already running.
       s.textContent = "";
@@ -1440,6 +1441,23 @@ function wire() {
     }
   });
   $("btnToggleRec").addEventListener("click", toggleRecording);
+  localToggle.checked = config.localNemotron === true;
+  localToggle.addEventListener("change", () => {
+    config.localNemotron = localToggle.checked;
+    persistUiConfig();
+    localNemotron.cancel();
+    vadInstance?.setOptions(buildVadConfig());
+    updateApiWarning();
+    showLocalWarning();
+    if (config.localNemotron) {
+      warmLocalNemotron();
+      showView("Transcript");
+      if (config.autoRecord && !isRecording) startRecording();
+    } else if (!hasApiKey()) {
+      if (isRecording) stopRecording();
+      showView("Config");
+    }
+  });
   for (const btn of document.querySelectorAll("#tagSwitch [data-tag]")) {
     btn.addEventListener("click", () => setTagMode(btn.dataset.tag));
   }
@@ -1462,7 +1480,7 @@ function wire() {
   // Make the window draggable by its titlebar. data-tauri-drag-region is
   // unreliable on Wayland/WebKitGTK, so drive startDragging() explicitly.
   document.querySelector(".titlebar").addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || e.target.closest("button")) return;
+    if (e.button !== 0 || e.target.closest("button, label, input")) return;
     getCurrentWindow().startDragging().catch((err) => log("drag failed:", String(err)));
   });
 }
@@ -1504,16 +1522,15 @@ async function init() {
   wire();
   // wake on a second launch (resident single-instance — see Rust callback)
   getCurrentWindow().listen("wake", onWake).catch((e) => log("wake listen failed:", String(e)));
-  renderPipeline();
   stopDurBar();
   setStatus("idle");
   updateApiWarning();
   log(`[load] UI wired @ ${since()}`);
   requestAnimationFrame(() => log(`[load] first paint @ ${since()}`));
 
-  // The app is unusable without an API key. If it's missing, drop the user
-  // straight into Config with a clear banner and DON'T start recording.
-  if (!hasApiKey()) {
+  // Local mode can start without remote credentials.
+  if (config.localNemotron) warmLocalNemotron();
+  if (!canTranscribe()) {
     log("no API key set — opening Config, recording disabled");
     showView("Config");
     return;

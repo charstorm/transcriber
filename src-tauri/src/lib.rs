@@ -1,3 +1,5 @@
+mod local_nemotron;
+
 // Write an utterance to ~/.cache/transcriber/audio_dumps/ for audio-quality
 // inspection and debugging.
 //
@@ -436,7 +438,9 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(local_nemotron::LocalNemotron::default())
         .invoke_handler(tauri::generate_handler![
+            local_nemotron::local_nemotron,
             dump_audio,
             read_model_kinds,
             write_model_kind,

@@ -16,6 +16,10 @@
         <span class="brand-name">transcriber</span>
       </div>
       <div class="titlebar-actions">
+        <label class="local-mode" title="Transcribe on this computer with Nemotron">
+          <input type="checkbox" id="localNemotron" />
+          <span>Local</span>
+        </label>
         <button class="icon-btn" id="btnCopy" title="Copy (Ctrl+C)" aria-label="Copy transcript">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         </button>
@@ -38,22 +42,23 @@
     <section class="view" id="viewTranscript">
       <div class="api-warn hidden" id="apiWarn"></div>
       <div class="paste-warn hidden" id="pasteWarn"></div>
+      <div class="api-warn hidden" id="localWarn" role="status"></div>
       <div class="ta-wrap">
         <textarea id="transcript" spellcheck="false" placeholder="Transcription will appear here…"></textarea>
       </div>
       <div class="transcript-toolbar">
-        <button class="pill" id="btnToggleRec">
-          <span class="rec-icon"></span><span id="recLabel">Start</span>
-        </button>
-        <span class="dur-bar" id="durBar" title="Recording duration (caps at 2:00)"><i id="durBarFill"></i></span>
-        <span class="status-text" id="statusText"></span>
-        <div class="spacer"></div>
+        <div class="recording-controls">
+          <button class="pill" id="btnToggleRec">
+            <span class="rec-icon"></span><span id="recLabel">Start</span>
+          </button>
+          <span class="dur-bar" id="durBar" title="Recording duration (caps at 2:00)"><i id="durBarFill"></i></span>
+          <span class="status-text" id="statusText"></span>
+        </div>
         <div class="tag-switch" id="tagSwitch" role="radiogroup" aria-label="Wrap output in tags" title="Tags added around the text when it is pasted or copied">
           <button type="button" role="radio" data-tag="direct">Direct</button>
           <button type="button" role="radio" data-tag="voice">&lt;voice&gt;</button>
           <button type="button" role="radio" data-tag="comments">&lt;comments&gt;</button>
         </div>
-        <span class="pipeline" id="pipeline" title="Recent transcription jobs: orange=recording, green=transcribing, grey=done, red=error"></span>
       </div>
     </section>
 

@@ -135,6 +135,34 @@ body {
   text-shadow: 0 0 12px var(--glow);
 }
 
+.titlebar-actions .local-mode {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.local-mode input {
+  margin: 0;
+}
+
+.local-mode:has(input:checked) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--header);
+}
+
+@media (max-width: 410px) {
+  .brand-name { display: none; }
+}
+
 .titlebar-actions {
   display: flex;
   gap: 4px;
@@ -316,9 +344,19 @@ body {
   flex-shrink: 0;
 }
 
+.recording-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
 /* output-tag selector: Direct / <voice> / <comments> */
 .tag-switch {
   display: inline-flex;
+  flex-shrink: 0;
+  margin-left: auto;
   border: 1px solid var(--accent-line);
   border-radius: 6px;
   overflow: hidden;
@@ -343,10 +381,6 @@ body {
 .tag-switch button.on {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--header);
-  font-weight: 700;
-}
-.spacer {
-  flex: 1;
 }
 
 /* live status text next to the visualizer ("Listening…", "Transcribing…") */
@@ -377,7 +411,7 @@ body {
   position: relative;
   width: 300px;
   height: 16px;
-  flex-shrink: 0;
+  min-width: 0;
   overflow: hidden;
   border: 1px solid var(--accent-line);
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
@@ -390,54 +424,6 @@ body {
   background: var(--accent);
   box-shadow: 0 0 6px var(--glow);
   transition: width 0.05s linear;
-}
-
-/* ── pipeline dots (recent transcription jobs, newest on the left) ──────── */
-.pipeline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 18px;
-  margin-right: 16px;
-}
-.pdot {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--text-dim);
-  transition: background 0.15s;
-}
-/* utterance currently being captured — not yet sent to the API. --yellow is a
-   cyan/gold mix in this theme (not a clean orange), so orange is hardcoded here
-   to stay unambiguous next to the red error dot. */
-.pdot.recording {
-  background: #f59e0b;
-  animation: pdot-blink-fast 0.4s ease-in-out infinite;
-}
-/* sent to the API, awaiting/retrying the response. --green is aliased to
-   --accent (cyan) in this theme, so a real green is hardcoded here to stay
-   visually distinct from the recording (yellow) and other cyan-tinted UI. */
-.pdot.pending {
-  background: #22c55e;
-  animation: pulse 1s ease-in-out infinite;
-}
-/* API call resolved successfully */
-.pdot.done {
-  background: var(--text-dim);
-}
-/* all retries exhausted */
-.pdot.error {
-  background: var(--alert);
-}
-@keyframes pdot-blink-fast {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.25;
-  }
 }
 
 /* ── buttons ──────────────────────────────────────────────── */
